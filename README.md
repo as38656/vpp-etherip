@@ -198,7 +198,7 @@ with `CMAKE_BUILD_TYPE=Release` against `make build-release`.
 When the plugin is built inside the VPP tree, copy the test as well and run
 `make test-debug TEST=test_etherip` without the `EXTERN_*` variables.
 
-Expected result on VPP 26.06 (`stable/2606`): 53 tests, 52 passed and 1
+Expected result on VPP 26.06 (`stable/2606`): 55 tests, 54 passed and 1
 skipped. The skipped test is
 `test_rx_ip4_options`: VPP `ip4-input` sends IPv4 packets with options to
 `ip4-options`, which punts them (except Router Alert + IGMP), so EtherIP
