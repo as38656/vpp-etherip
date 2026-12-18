@@ -938,6 +938,10 @@ class EtherIPTestMixin(EtherIPCountersMixin):
             ("14 byte frame + 10 pad", hdr_only, 10),
             ("42 byte ARP + 18 pad", arp, 18),
             ("60 byte frame + 32 pad", self.make_frames(1)[0], 32),
+            # larger than one buffer: the bytes after the outer packet are in
+            # a chained buffer
+            ("60 byte frame + 3000 pad (chained)", self.make_frames(1)[0], 3000),
+            ("2100 byte frame + 100 pad (chained)", self.make_frame_of_len(2100), 100),
         ]
         for ctx, frame, pad in cases:
             raw = bytes(self.tunnel_packet(tun, frame))
