@@ -74,6 +74,45 @@ etherip_rx_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, 
     }
 }
 
+/*
+ * Cut the chain at len bytes from the current data of b and free the
+ * buffers after the cut, so that bytes after the IP datagram (link layer
+ * padding or trailers) are not delivered when they are in a chained buffer.
+ * len is not more than the length of the chain.
+ */
+static_always_inline void
+etherip_trim_chain (vlib_main_t *vm, vlib_buffer_t *b, u32 len)
+{
+  vlib_buffer_t *first = b;
+  u32 left = len;
+
+  while (b->current_length < left && (b->flags & VLIB_BUFFER_NEXT_PRESENT))
+    {
+      left -= b->current_length;
+      b = vlib_get_buffer (vm, b->next_buffer);
+    }
+
+  if (b->current_length > left)
+    b->current_length = left;
+
+  if (b->flags & VLIB_BUFFER_NEXT_PRESENT)
+    {
+      vlib_buffer_free_one (vm, b->next_buffer);
+      b->flags &= ~VLIB_BUFFER_NEXT_PRESENT;
+    }
+
+  if (first->flags & VLIB_BUFFER_NEXT_PRESENT)
+    {
+      first->total_length_not_including_first_buffer = len - first->current_length;
+      first->flags |= VLIB_BUFFER_TOTAL_LENGTH_VALID;
+    }
+  else
+    {
+      first->total_length_not_including_first_buffer = 0;
+      first->flags &= ~VLIB_BUFFER_TOTAL_LENGTH_VALID;
+    }
+}
+
 always_inline uword
 etherip_input (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, const int is_ip6)
 {
@@ -203,8 +242,11 @@ etherip_input (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, 
       frame_len = payload_len - sizeof (etherip_header_t);
 
       /* ip[46]-input leaves link layer padding after the IP payload in the
-       * buffer; deliver the frame exactly as encapsulated */
-      if (!(b[0]->flags & VLIB_BUFFER_NEXT_PRESENT) && b[0]->current_length > frame_len)
+       * buffer, possibly in a chained buffer; deliver the frame exactly as
+       * encapsulated (RFC 3378 §4) */
+      if (b[0]->flags & VLIB_BUFFER_NEXT_PRESENT)
+	etherip_trim_chain (vm, b[0], frame_len);
+      else if (b[0]->current_length > frame_len)
 	b[0]->current_length = frame_len;
 
       /* the outer packet's L4 checksum status does not describe the frame */
