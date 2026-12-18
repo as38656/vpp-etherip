@@ -199,6 +199,7 @@ VLIB_NODE_FN (etherip_encap_node)
   const etherip_tunnel_t *t = NULL;
   adj_index_t adj_index = ADJ_INDEX_INVALID;
   u32 sw_if_index = ~0;
+  u32 max_len = 0;
   u8 is_up = 0;
   u32 *from, n_left_from;
   u32 n_encap = 0;
@@ -222,11 +223,16 @@ VLIB_NODE_FN (etherip_encap_node)
 	  t = pool_elt_at_index (em->tunnels, hi->dev_instance);
 	  adj_index = t->l2_adj_index;
 	  is_up = vnet_sw_interface_is_admin_up (vnm, t->sw_if_index);
+	  /* the u16 IPv4 total length / IPv6 payload length written by the
+	   * fixup must not wrap */
+	  max_len = etherip_tunnel_is_ip6 (t) ?
+		      0xffff - sizeof (etherip_header_t) :
+		      0xffff - sizeof (ip4_and_etherip_header_t);
 	}
 
       len0 = vlib_buffer_length_in_chain (vm, b[0]);
 
-      if (PREDICT_TRUE (is_up))
+      if (PREDICT_TRUE (is_up && len0 <= max_len))
 	{
 	  vnet_buffer (b[0])->ip.adj_index[VLIB_TX] = adj_index;
 	  next[0] = ETHERIP_ENCAP_NEXT_L2_MIDCHAIN;
@@ -237,10 +243,11 @@ VLIB_NODE_FN (etherip_encap_node)
 	}
       else
 	{
-	  /* the unstacked adjacency would drop it; drop it here, uncounted
-	   * as TX/ENCAP */
+	  /* down: the unstacked adjacency would drop it; too big: the outer
+	   * length would wrap. Drop it here, uncounted as TX/ENCAP */
 	  next[0] = ETHERIP_ENCAP_NEXT_DROP;
-	  b[0]->error = node->errors[ETHERIP_ERROR_TX_DOWN];
+	  b[0]->error =
+	    node->errors[is_up ? ETHERIP_ERROR_TX_TOO_BIG : ETHERIP_ERROR_TX_DOWN];
 	}
 
       if (PREDICT_FALSE (b[0]->flags & VLIB_BUFFER_IS_TRACED))

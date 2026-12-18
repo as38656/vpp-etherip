@@ -70,6 +70,7 @@ ETHERIP_ERRORS = {
     "POLICY_DROP": "dropped by allow policy",
     # optional (spec v0.4 7.1.4), counted by etherip-encap
     "TX_DOWN": "tunnel admin down (tx)",
+    "TX_TOO_BIG": "frame too big for the outer packet (tx)",
 }
 
 # counters incremented by etherip4-input / etherip6-input
@@ -1081,6 +1082,24 @@ class EtherIPTestMixin(EtherIPCountersMixin):
         self.assertEqual(
             self.etherip_err(ENCAP_NODE, "TX_DOWN") - before, N_ERR, "TX_DOWN up"
         )
+
+    def test_tx_too_big(self):
+        """EtherIP encap: frame whose outer length would not fit in 16 bits is dropped"""
+        tun = self.create_tunnel()
+        # let a frame this large reach etherip-encap (the default is 9000)
+        self.vapi.sw_interface_set_mtu(tun.sw_if_index, [65535, 0, 0, 0])
+        self.xconnect(self.pg0, tun)
+        # IPv4: 20 + 2 + frame <= 65535; IPv6: 2 + frame <= 65535
+        max_len = 0xFFFF - (2 if self.is_ip6 else 22)
+        frame = self.make_frame_of_len(max_len + 1)
+
+        tx_before = tun.get_tx_stats()
+        too_big_before = self.etherip_err(ENCAP_NODE, "TX_TOO_BIG")
+        self.send_and_assert_no_replies(self.pg0, [frame], remark="too big")
+        self.assertEqual(
+            self.etherip_err(ENCAP_NODE, "TX_TOO_BIG") - too_big_before, 1
+        )
+        self.assertEqual(tun.get_tx_stats(), tx_before, "tunnel TX too big")
 
     #
     # allow switch
