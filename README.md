@@ -80,6 +80,7 @@ commit (27.02 and later) are expected not to work.
 CMakeLists.txt        out-of-tree build (find_package(VPP))
 etherip/              the plugin, identical to src/plugins/etherip/ in a VPP tree
 test/test_etherip.py  tests for the VPP test framework (make test)
+test/test_etherip_srv6.py  tests of tunnels whose outer packets go through SRv6
 .github/workflows/    CI
 ```
 
@@ -204,6 +205,13 @@ skipped. The skipped test is
 `ip4-options`, which punts them (except Router Alert + IGMP), so EtherIP
 packets with an outer IPv4 header with options never reach
 `etherip4-input`.
+
+`test/test_etherip_srv6.py` sends the outer packets of a tunnel through SRv6.
+Run it the same way with `TEST=test_etherip_srv6`. The CI does not run it,
+because it needs a fix in VPP: without the fix, VPP drops the received packets
+with `ip4 source lookup miss` or `ip6 source lookup miss`. The fix is in
+as38656/vpp commit `10127267d` and is not in FD.io VPP (checked on
+2026-12-26). Expected result with the fix: 4 tests, 4 passed.
 
 ## CLI
 
